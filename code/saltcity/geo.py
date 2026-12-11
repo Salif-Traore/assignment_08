@@ -31,57 +31,30 @@ def haversine_km(lat1, lon1, lat2, lon2):
     return km.item() if np.ndim(km) == 0 else km
 
 
-def points_in_zips(frame: pd.DataFrame, lat: str, lon: str,
-                   zips: gpd.GeoDataFrame) -> pd.Series:
-    """The ZIP code each row's (`lat`, `lon`) point falls in, as a Series aligned
-    with `frame` (missing where the point is missing or outside every ZIP).
+def points_in_zips(df, lat_col, lon_col, zips):
+    """Spatial-join points (from df's lat/lon columns) into zip polygons. Returns the zip code Series, aligned to df's index."""
+    points = gpd.GeoDataFrame(
+        df,
+        geometry=gpd.points_from_xy(df[lon_col], df[lat_col]),
+        crs="EPSG:4326",
+    )
+    joined = gpd.sjoin(points, zips, how="left", predicate="within")
+    return joined["zip"]
 
-        points_in_zips(customers, "home_lat", "home_lon", zips)
-        -> 0    13041
-           1    13027
-           ...
+def add_zips(customers, zips):
+    """Add home_zip and work_zip columns to a copy of customers, via spatial join."""
+    out = customers.copy()
+    out["home_zip"] = points_in_zips(out, "home_lat", "home_lon", zips).values
+    out["work_zip"] = points_in_zips(out, "work_lat", "work_lon", zips).values
+    return out
 
-    How to build it:
-
-    - Keep the rows whose point is not missing: `frame.dropna(subset=[lat, lon])`.
-    - Turn them into a GeoDataFrame of points: `gpd.GeoDataFrame(rows,
-      geometry=gpd.points_from_xy(rows[lon], rows[lat]), crs=LATLON_CRS)` —
-      x is longitude, y is latitude.
-    - `gpd.sjoin(points, zips[["zip", "geometry"]], how="left",
-      predicate="within")` — a *spatial* join: each point gets the `zip` of the
-      polygon it is within.
-    - Return its `zip` column, re-indexed to `frame.index` (`.reindex(frame.index)`)
-      so the missing rows come back as NaN.
-    """
-    # TODO: your code here
-    pass
-
-
-def add_zips(customers: pd.DataFrame, zips: gpd.GeoDataFrame) -> pd.DataFrame:
-    """`customers` with two new columns, `home_zip` and `work_zip` — the ZIP code
-    each member's Home and Work point falls in (missing when there is no point).
-
-    A new DataFrame; `customers` itself is not changed.
-
-    How to build it:
-
-    - Copy `customers`.
-    - `home_zip` <- points_in_zips(the copy, "home_lat", "home_lon", zips);
-      `work_zip` the same with the work columns.
-    """
-    # TODO: your code here
-    pass
-
-
-def zip_centers(zips: gpd.GeoDataFrame) -> pd.DataFrame:
-    """The center of each ZIP code: a DataFrame with columns `zip`, `lat`, `lon`.
-
-    A polygon's center is its *centroid*. Computing it in latitude/longitude gives
-    a slightly wrong answer (degrees are not the same size everywhere), so:
-
-    - `zips.to_crs(METERS_CRS).centroid` — the centers, measured in meters;
-    - `.to_crs(LATLON_CRS)` — back to latitude/longitude;
-    - build the DataFrame from `zips["zip"]`, the points' `.y` (lat) and `.x` (lon).
-    """
-    # TODO: your code here
-    pass
+def zip_centers(zips):
+    """Return a DataFrame with columns zip, lat, lon — the centroid of each zip polygon."""
+    projected = zips.to_crs("EPSG:32618")
+    centroids = projected.geometry.centroid
+    centroids_ll = gpd.GeoSeries(centroids, crs="EPSG:32618").to_crs("EPSG:4326")
+    return pd.DataFrame({
+        "zip": zips["zip"].values,
+        "lat": centroids_ll.y.values,
+        "lon": centroids_ll.x.values,
+    })
