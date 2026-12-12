@@ -39,7 +39,7 @@ from .settings import (
 WORK_STARTS_BY = 10.0     # hour: weekday visits before this are the commute in
 WORK_ENDS_BY = 15.5       # hour: weekday visits before this are during work
 EVENING_ENDS_BY = 19.5    # hour: weekday visits before this are the commute home
-NEAR_KM = 1.5             # within this many km of home counts as "near home"
+NEAR_KM = 1.75            # within this many km of home counts as "near home"
 WORK_NEAR_KM = 1.0        # within this many km of work counts as "near work"
 DETOUR_KM = 2.0           # a detour this small or smaller means "on the way"
 
