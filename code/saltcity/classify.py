@@ -28,7 +28,7 @@ they are easy to find and change.
 import numpy as np
 import pandas as pd
 
-from .settings import (  # noqa: F401  (OTHER: the baseline never uses it — yet)
+from .settings import (
     DURING_WORK,
     NEAR_HOME,
     ON_THE_WAY_HOME,
@@ -39,6 +39,10 @@ from .settings import (  # noqa: F401  (OTHER: the baseline never uses it — ye
 WORK_STARTS_BY = 10.0     # hour: weekday visits before this are the commute in
 WORK_ENDS_BY = 15.5       # hour: weekday visits before this are during work
 EVENING_ENDS_BY = 19.5    # hour: weekday visits before this are the commute home
+NEAR_KM = 1.5             # within this many km of home counts as "near home"
+WORK_NEAR_KM = 1.0        # within this many km of work counts as "near work"
+AT_WORK_KM = 0.3          # within this many km of work, you've basically arrived
+DETOUR_KM = 2.0           # a detour this small or smaller means "on the way"
 
 
 def classify_visits(visits: pd.DataFrame) -> pd.DataFrame:
@@ -47,19 +51,32 @@ def classify_visits(visits: pd.DataFrame) -> pd.DataFrame:
 
     A new DataFrame, same rows in the same order; `visits` is not changed.
 
-    The baseline: `np.select` checks the conditions in order and gives each row
-    the reason of the first one that is true, or the default. Improve it.
+    "near home" needs to be close to home, plus either an off-hours time
+    (weekend, or early/late in the day) or no saved Work location at all.
+    If someone is already essentially at work (very close to the work
+    point), that's "during work" no matter the time, even before the usual
+    commute cutoff. Otherwise the workday rules go by time-of-day plus
+    distance evidence, in order: on the way to work, during work, on the
+    way home. Anything left over falls to "other".
     """
     result = visits.copy()
     weekday = result["weekday"]
     hour = result["hour"]
+    has_work = result["has_work"]
+    d_home = result["d_home"]
+    d_work = result["d_work"]
+    detour = result["detour"]
+
+    off_hours = (~weekday) | (hour < WORK_STARTS_BY) | (hour >= EVENING_ENDS_BY)
+    near_home = (d_home <= NEAR_KM) & (off_hours | ~has_work)
+    definitely_at_work = weekday & has_work & (d_work <= AT_WORK_KM)
+    on_the_way_to_work = weekday & has_work & (hour < WORK_STARTS_BY) & (detour <= DETOUR_KM)
+    during_work = weekday & has_work & (hour < WORK_ENDS_BY) & (d_work <= WORK_NEAR_KM)
+    on_the_way_home = weekday & has_work & (hour < EVENING_ENDS_BY) & (detour <= DETOUR_KM)
+
     result["reason"] = np.select(
-        [
-            weekday & (hour < WORK_STARTS_BY),
-            weekday & (hour < WORK_ENDS_BY),
-            weekday & (hour < EVENING_ENDS_BY),
-        ],
-        [ON_THE_WAY_TO_WORK, DURING_WORK, ON_THE_WAY_HOME],
-        default=NEAR_HOME,
+        [near_home, definitely_at_work, on_the_way_to_work, during_work, on_the_way_home],
+        [NEAR_HOME, DURING_WORK, ON_THE_WAY_TO_WORK, DURING_WORK, ON_THE_WAY_HOME],
+        default=OTHER,
     )
     return result
